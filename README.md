@@ -1,6 +1,6 @@
 # AI 기반 Git 커밋 & PR 자동 생성기
 
-Git 변경사항을 읽어 LangChain agent와 Gemini API로 커밋 메시지와 Pull Request 초안을 생성하는 Python CLI 도구입니다.
+Git 변경사항을 읽어 OpenAI/Gemini API로 커밋 메시지와 Pull Request 초안을 생성하는 Python CLI 도구입니다.
 
 ## 설치
 
@@ -10,17 +10,25 @@ pip install -r requirements.txt
 
 ## 환경변수 설정
 
-`.env.example`을 참고해 `.env` 파일에 Gemini API Key를 넣습니다.
+`.env.example`을 참고해 `.env` 파일에 OpenAI API Key를 넣습니다.
 
 ```bash
-GEMINI_API_KEY=YOUR_GEMINI_API_KEY_HERE
-GEMINI_MODEL=gemini-3.5-flash
+OPENAI_API_KEY=YOUR_OPENAI_API_KEY_HERE
+OPENAI_MODEL=gpt-4.1-mini
+AI_PROVIDER=openai
 ```
 
 터미널 환경변수로 설정해도 됩니다.
 
 ```bash
-export GEMINI_API_KEY="YOUR_KEY"
+export OPENAI_API_KEY="YOUR_KEY"
+```
+
+Gemini API를 사용할 경우에는 아래처럼 설정합니다.
+
+```bash
+GEMINI_API_KEY=YOUR_GEMINI_API_KEY_HERE
+GEMINI_MODEL=gemini-3.5-flash
 ```
 
 ## 사용법
@@ -38,7 +46,7 @@ python main.py pr
 옵션 예시:
 
 ```bash
-python main.py commit --model gemini-3.5-flash --temperature 0.2 --max-tokens 800
+python main.py commit --provider openai --model gpt-4.1-mini --temperature 0.2 --max-tokens 800
 python main.py pr --safe-mode --max-files 10 --max-diff-lines 200
 python main.py commit --staged
 python main.py checklist --staged --safe-mode
@@ -66,15 +74,15 @@ UI 기능:
 
 ## LangChain Agent 구조
 
-`main.py`는 LangChain agent에 `get_git_status`, `get_git_diff` 도구를 연결합니다. agent는 두 도구로 실제 Git 변경사항을 확인한 뒤 Gemini API를 호출해 커밋 메시지 또는 PR 초안을 생성합니다.
+`main.py`는 `git status`, `git diff` 결과를 수집한 뒤 AI API에 전달합니다. OpenAI provider는 Responses API를 REST 방식으로 1회 호출하고, Gemini provider는 LangChain agent에 `get_git_status`, `get_git_diff` 도구를 연결해 결과를 생성합니다.
 
 동작 범위:
 
 ```text
 1. git status 결과 수집
 2. git diff 결과 수집
-3. LangChain agent가 변경 맥락 분석
-4. Gemini API로 커밋 메시지 또는 PR 초안 생성
+3. safe-mode 적용 시 민감정보 마스킹 및 diff 길이 제한
+4. OpenAI Responses API 또는 Gemini API로 커밋 메시지/PR 초안 생성
 5. 터미널에 결과 출력
 ```
 
@@ -164,4 +172,4 @@ feat: Git 변경사항 기반 PR 초안 생성 기능 추가
 python main.py pr --safe-mode
 ```
 
-AI API는 요청 횟수와 토큰 사용량에 따라 비용이 발생할 수 있습니다. LangChain agent가 도구 호출 루프를 사용하므로 보통 명령 1회당 Gemini API 호출이 1~2회 발생합니다.
+AI API는 요청 횟수와 토큰 사용량에 따라 비용이 발생할 수 있습니다. OpenAI provider는 `commit`/`pr` 명령 1회당 API 호출 1회를 사용합니다. `--safe-mode --max-diff-lines 200`처럼 diff 전송량을 제한하면 비용과 민감정보 노출 위험을 줄일 수 있습니다.

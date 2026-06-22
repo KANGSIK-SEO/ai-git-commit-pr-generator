@@ -1,20 +1,26 @@
 import argparse
+import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from urllib import error, request
 
+import certifi
 from dotenv import load_dotenv
 from langchain.agents import create_agent
 from langchain.tools import tool
 from langchain_google_genai import ChatGoogleGenerativeAI
 
 
-DEFAULT_MODEL = "gemini-3.5-flash"
+DEFAULT_OPENAI_MODEL = "gpt-4.1-mini"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
+DEFAULT_MODEL = DEFAULT_OPENAI_MODEL
 
 
 @dataclass
@@ -152,8 +158,89 @@ def build_llm(args: argparse.Namespace) -> ChatGoogleGenerativeAI:
     )
 
 
+def build_provider(args: argparse.Namespace) -> str:
+    if args.provider != "auto":
+        return args.provider
+    if os.getenv("OPENAI_API_KEY"):
+        return "openai"
+    return "gemini"
+
+
+def resolve_model(args: argparse.Namespace) -> str:
+    if args.model:
+        return args.model
+    if build_provider(args) == "openai":
+        return os.getenv("OPENAI_MODEL", DEFAULT_OPENAI_MODEL)
+    return os.getenv("GEMINI_MODEL", DEFAULT_GEMINI_MODEL)
+
+
+def build_openai_prompt(command: str) -> str:
+    status = get_git_status.invoke({})
+    diff = get_git_diff.invoke({})
+    return (
+        f"{build_system_prompt(command)}\n\n"
+        "아래는 실제 Git 명령 결과다. 이 정보만 근거로 최종 결과를 생성하라.\n\n"
+        f"--- git status ---\n{status}\n\n"
+        f"--- git diff ---\n{diff}\n"
+    )
+
+
+def extract_openai_text(data: dict[str, Any]) -> str:
+    if isinstance(data.get("output_text"), str):
+        return data["output_text"].strip()
+
+    parts: list[str] = []
+    for item in data.get("output", []):
+        for content in item.get("content", []):
+            text = content.get("text")
+            if text:
+                parts.append(text)
+    return "\n".join(parts).strip()
+
+
+def call_openai(command: str, args: argparse.Namespace) -> str:
+    api_key = os.getenv("OPENAI_API_KEY") or os.getenv("AI_API_KEY")
+    if not api_key:
+        print("[ERROR] OPENAI_API_KEY 환경변수가 설정되지 않았습니다.")
+        print('예) export OPENAI_API_KEY="YOUR_KEY"')
+        sys.exit(1)
+
+    payload = {
+        "model": resolve_model(args),
+        "input": build_openai_prompt(command),
+        "temperature": args.temperature,
+        "max_output_tokens": args.max_tokens,
+    }
+    req = request.Request(
+        "https://api.openai.com/v1/responses",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+
+    try:
+        ssl_context = ssl.create_default_context(cafile=certifi.where())
+        with request.urlopen(req, timeout=args.timeout, context=ssl_context) as response:
+            data = json.loads(response.read().decode("utf-8"))
+    except error.HTTPError as exc:
+        detail = exc.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"OpenAI API 요청 실패({exc.code}): {detail}") from exc
+    except error.URLError as exc:
+        raise RuntimeError(f"OpenAI API 네트워크 오류: {exc.reason}") from exc
+
+    text = extract_openai_text(data)
+    if not text:
+        raise RuntimeError(f"OpenAI API 응답에서 텍스트를 찾지 못했습니다: {data}")
+    return validate_output(command, text)
+
+
 def friendly_error(exc: Exception) -> str:
     message = str(exc)
+    if "OpenAI API 요청 실패" in message or "OpenAI API 네트워크 오류" in message:
+        return message
     if "RESOURCE_EXHAUSTED" in message or "429" in message:
         retry_match = re.search(r"retry in ([0-9.]+)s|retryDelay': '([0-9]+)s", message)
         retry_seconds = next((value for value in retry_match.groups() if value), None) if retry_match else None
@@ -277,6 +364,9 @@ def validate_output(command: str, text: str) -> str:
 
 
 def run_agent(command: str, args: argparse.Namespace) -> str:
+    if build_provider(args) == "openai":
+        return call_openai(command, args)
+
     llm = build_llm(args)
     agent = create_agent(
         model=llm,
@@ -424,10 +514,11 @@ def run_monitor(args: argparse.Namespace) -> None:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        description="LangChain + Gemini API로 Git 변경사항 기반 커밋 메시지/PR 초안을 생성합니다."
+        description="OpenAI/Gemini API로 Git 변경사항 기반 커밋 메시지/PR 초안을 생성합니다."
     )
     parser.add_argument("command", choices=["commit", "pr", "checklist", "monitor"])
-    parser.add_argument("--model", "-model", default=os.getenv("GEMINI_MODEL", DEFAULT_MODEL))
+    parser.add_argument("--provider", choices=["auto", "openai", "gemini"], default=os.getenv("AI_PROVIDER", "auto"))
+    parser.add_argument("--model", "-model", default=None)
     parser.add_argument("--temperature", "-temperature", type=float, default=0.2)
     parser.add_argument("--max-tokens", "-max-tokens", type=int, default=1200)
     parser.add_argument("--timeout", type=int, default=30)
@@ -454,6 +545,7 @@ def main() -> None:
     CONFIG.max_files = args.max_files
     CONFIG.max_diff_lines = args.max_diff_lines
     CONFIG.repo_path = str(Path(args.repo_path).expanduser()) if args.repo_path else None
+    args.model = resolve_model(args)
 
     ensure_git_repository()
     if args.command == "monitor":
@@ -467,7 +559,11 @@ def main() -> None:
 
     changed_files = changed_files_from_status(status)
     print(f"[INFO] Git status 수집 가능: {len(changed_files)}개 파일 변경 감지")
-    print("[INFO] LangChain agent 실행 중... Gemini API 호출은 보통 1~2회 발생합니다.")
+    provider = build_provider(args)
+    if provider == "openai":
+        print("[INFO] OpenAI Responses API 요청 중... 명령 1회당 API 호출 1회 발생합니다.")
+    else:
+        print("[INFO] LangChain agent 실행 중... Gemini API 호출은 보통 1~2회 발생합니다.")
 
     try:
         output = run_agent(args.command, args)

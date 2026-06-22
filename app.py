@@ -23,6 +23,7 @@ COMMAND_HINTS = {
 
 def make_args(
     repo_path: str,
+    provider: str,
     model: str,
     temperature: float,
     max_tokens: int,
@@ -34,6 +35,7 @@ def make_args(
 ) -> argparse.Namespace:
     return argparse.Namespace(
         repo_path=str(Path(repo_path).expanduser()) if repo_path else None,
+        provider=provider,
         model=model,
         temperature=temperature,
         max_tokens=max_tokens,
@@ -85,7 +87,9 @@ if not default_repo.exists():
 with st.sidebar:
     st.subheader("실행 설정")
     repo_path = st.text_input("감시할 Git 저장소 경로", value=str(default_repo))
-    model = st.text_input("모델", value=os.getenv("GEMINI_MODEL", git_ai.DEFAULT_MODEL))
+    provider = st.selectbox("AI provider", options=["auto", "openai", "gemini"], index=0)
+    default_model = os.getenv("OPENAI_MODEL") or os.getenv("GEMINI_MODEL") or git_ai.DEFAULT_MODEL
+    model = st.text_input("모델", value=default_model)
     temperature = st.slider("temperature", min_value=0.0, max_value=1.0, value=0.2, step=0.1)
     max_tokens = st.number_input("max tokens", min_value=300, max_value=8000, value=1800, step=100)
     timeout = st.number_input("timeout", min_value=5, max_value=120, value=30, step=5)
@@ -97,9 +101,14 @@ with st.sidebar:
     auto_refresh = st.checkbox("Git 변경사항 자동 새로고침", value=False)
     refresh_seconds = st.number_input("새로고침 간격(초)", min_value=3, max_value=60, value=5)
 
-api_key_exists = bool(os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY") or os.getenv("AI_API_KEY"))
+api_key_exists = bool(
+    os.getenv("OPENAI_API_KEY")
+    or os.getenv("GEMINI_API_KEY")
+    or os.getenv("GOOGLE_API_KEY")
+    or os.getenv("AI_API_KEY")
+)
 if not api_key_exists:
-    st.error(".env 파일에 GEMINI_API_KEY를 설정해 주세요.")
+    st.error(".env 파일에 OPENAI_API_KEY 또는 GEMINI_API_KEY를 설정해 주세요.")
 
 if auto_refresh:
     components.html(
@@ -109,6 +118,7 @@ if auto_refresh:
 
 args = make_args(
     repo_path=repo_path,
+    provider=provider,
     model=model,
     temperature=temperature,
     max_tokens=int(max_tokens),
