@@ -173,3 +173,9 @@ python main.py pr --safe-mode
 ```
 
 AI API는 요청 횟수와 토큰 사용량에 따라 비용이 발생할 수 있습니다. OpenAI provider는 `commit`/`pr` 명령 1회당 API 호출 1회를 사용합니다. `--safe-mode --max-diff-lines 200`처럼 diff 전송량을 제한하면 비용과 민감정보 노출 위험을 줄일 수 있습니다.
+
+## 제출 전 확인
+
+- `.env` 파일은 Git에 커밋하지 않습니다.
+- `python main.py commit --safe-mode`로 커밋 메시지 생성을 확인합니다.
+- `python main.py pr --safe-mode`로 PR 초안 생성을 확인합니다.

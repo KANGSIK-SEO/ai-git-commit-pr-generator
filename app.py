@@ -80,9 +80,7 @@ load_dotenv(PROJECT_DIR / ".env", override=True)
 st.set_page_config(page_title="AI Git Commit & PR Agent", layout="wide")
 st.title("AI 기반 Git 커밋 & PR 자동 생성기")
 
-default_repo = Path("/Users/kangsikseo/p-a")
-if not default_repo.exists():
-    default_repo = PROJECT_DIR
+default_repo = PROJECT_DIR
 
 with st.sidebar:
     st.subheader("실행 설정")
@@ -134,9 +132,9 @@ with repo_info_col:
     st.subheader("Repository")
     try:
         configure_runtime(args)
-        branch = git_ai.run_git(["branch", "--show-current"]) or "(detached HEAD)"
         remote = git_ai.run_git(["remote", "get-url", "origin"])
-        st.code(f"path: {args.repo_path}\nbranch: {branch}\norigin: {remote}", language="text")
+        activity = git_ai.get_local_git_activity(limit=8)
+        st.code(f"path: {args.repo_path}\norigin: {remote}\n\n{activity}", language="text")
     except Exception as exc:
         st.error(str(exc))
 

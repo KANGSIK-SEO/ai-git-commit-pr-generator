@@ -45,7 +45,7 @@ def run_git(args: list[str]) -> str:
             encoding="utf-8",
             cwd=CONFIG.repo_path,
         )
-        return result.stdout.strip()
+        return result.stdout.rstrip("\n")
     except FileNotFoundError:
         raise RuntimeError("git 명령을 찾을 수 없습니다. Git 설치를 확인해 주세요.")
     except subprocess.CalledProcessError as exc:
@@ -389,7 +389,24 @@ def run_agent(command: str, args: argparse.Namespace) -> str:
     return validate_output(command, extract_text(result))
 
 
-def get_monitor_snapshot(args: argparse.Namespace) -> tuple[str, str, list[str]]:
+def get_local_git_activity(limit: int = 5) -> str:
+    branch = run_git(["branch", "--show-current"]) or "(detached HEAD)"
+    status_branch = run_git(["status", "--short", "--branch"])
+    recent_commits = run_git(["log", "--oneline", "--decorate", f"--max-count={limit}"])
+    try:
+        upstream = run_git(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"])
+    except RuntimeError:
+        upstream = "(upstream 없음)"
+
+    return (
+        f"branch: {branch}\n"
+        f"upstream: {upstream}\n\n"
+        f"--- status --short --branch ---\n{status_branch or '(empty)'}\n\n"
+        f"--- recent commits ---\n{recent_commits or '(commit 없음)'}"
+    )
+
+
+def get_monitor_snapshot(args: argparse.Namespace) -> tuple[str, str, list[str], str]:
     CONFIG.staged = args.staged
     CONFIG.safe_mode = args.safe_mode
     CONFIG.max_files = args.max_files
@@ -410,7 +427,8 @@ def get_monitor_snapshot(args: argparse.Namespace) -> tuple[str, str, list[str]]
         diff = limit_lines(mask_sensitive_text(diff), args.max_diff_lines)
         files = files[: args.max_files]
 
-    return status, diff, files
+    activity = get_local_git_activity()
+    return status, diff, files, activity
 
 
 def run_gh(args: list[str]) -> str:
@@ -463,10 +481,13 @@ def get_github_prs(limit: int = 10) -> str:
     return output or "열린/닫힌 PR이 없습니다."
 
 
-def print_monitor_snapshot(status: str, diff: str, files: list[str]) -> None:
+def print_monitor_snapshot(status: str, diff: str, files: list[str], activity: str) -> None:
     print("\n--- Git Monitor ---")
+    print("\n--- Local Git Activity ---")
+    print(activity)
+    print()
     if not status:
-        print("[INFO] 변경 사항이 없습니다.")
+        print("[INFO] 커밋 전 변경 사항이 없습니다.")
         print("-------------------")
         return
 
@@ -489,11 +510,11 @@ def run_monitor(args: argparse.Namespace) -> None:
     previous = None
     try:
         while True:
-            status, diff, files = get_monitor_snapshot(args)
+            status, diff, files, activity = get_monitor_snapshot(args)
             pr_output = get_github_prs(args.pr_limit) if args.github_prs else ""
-            current = (status, diff, pr_output)
+            current = (status, diff, activity, pr_output)
             if current != previous:
-                print_monitor_snapshot(status, diff, files)
+                print_monitor_snapshot(status, diff, files, activity)
                 if args.github_prs:
                     print("\n--- GitHub PR Monitor ---")
                     print(pr_output)
