@@ -13,7 +13,6 @@ if str(PROJECT_DIR) not in sys.path:
 
 import main as git_ai
 
-
 COMMAND_HINTS = {
     "commit": "커밋 메시지 생성",
     "pr": "PR 제목/본문 생성",
@@ -49,9 +48,15 @@ def make_args(
 
 def classify_request(text: str) -> str:
     lowered = text.lower()
-    if any(keyword in lowered for keyword in ["pr", "pull request", "풀리퀘", "피알"]):
+    if any(
+        keyword in lowered
+        for keyword in ["pr", "pull request", "풀리퀘", "피알"]
+    ):
         return "pr"
-    if any(keyword in lowered for keyword in ["check", "체크", "점검", "요구사항", "검수"]):
+    if any(
+        keyword in lowered
+        for keyword in ["check", "체크", "점검", "요구사항", "검수"]
+    ):
         return "checklist"
     if any(keyword in lowered for keyword in ["commit", "커밋"]):
         return "commit"
@@ -86,20 +91,40 @@ if not default_repo.exists():
 
 with st.sidebar:
     st.subheader("실행 설정")
-    repo_path = st.text_input("감시할 Git 저장소 경로", value=str(default_repo))
-    provider = st.selectbox("AI provider", options=["auto", "openai", "gemini"], index=0)
-    default_model = os.getenv("OPENAI_MODEL") or os.getenv("GEMINI_MODEL") or git_ai.DEFAULT_MODEL
+    repo_path = st.text_input(
+        "감시할 Git 저장소 경로", value=str(default_repo)
+    )
+    provider = st.selectbox(
+        "AI provider", options=["auto", "openai", "gemini"], index=0
+    )
+    default_model = (
+        os.getenv("OPENAI_MODEL")
+        or os.getenv("GEMINI_MODEL")
+        or git_ai.DEFAULT_MODEL
+    )
     model = st.text_input("모델", value=default_model)
-    temperature = st.slider("temperature", min_value=0.0, max_value=1.0, value=0.2, step=0.1)
-    max_tokens = st.number_input("max tokens", min_value=300, max_value=8000, value=1800, step=100)
-    timeout = st.number_input("timeout", min_value=5, max_value=120, value=30, step=5)
+    temperature = st.slider(
+        "temperature", min_value=0.0, max_value=1.0, value=0.2, step=0.1
+    )
+    max_tokens = st.number_input(
+        "max tokens", min_value=300, max_value=8000, value=1800, step=100
+    )
+    timeout = st.number_input(
+        "timeout", min_value=5, max_value=120, value=30, step=5
+    )
     staged = st.checkbox("staged diff 분석", value=True)
     safe_mode = st.checkbox("safe mode", value=True)
-    max_files = st.number_input("safe mode 최대 파일 수", min_value=1, max_value=100, value=10)
-    max_diff_lines = st.number_input("safe mode 최대 diff 줄 수", min_value=20, max_value=2000, value=200)
+    max_files = st.number_input(
+        "safe mode 최대 파일 수", min_value=1, max_value=100, value=10
+    )
+    max_diff_lines = st.number_input(
+        "safe mode 최대 diff 줄 수", min_value=20, max_value=2000, value=200
+    )
     st.divider()
     auto_refresh = st.checkbox("Git 변경사항 자동 새로고침", value=False)
-    refresh_seconds = st.number_input("새로고침 간격(초)", min_value=3, max_value=60, value=5)
+    refresh_seconds = st.number_input(
+        "새로고침 간격(초)", min_value=3, max_value=60, value=5
+    )
 
 api_key_exists = bool(
     os.getenv("OPENAI_API_KEY")
@@ -134,9 +159,14 @@ with repo_info_col:
     st.subheader("Repository")
     try:
         configure_runtime(args)
-        branch = git_ai.run_git(["branch", "--show-current"]) or "(detached HEAD)"
+        branch = (
+            git_ai.run_git(["branch", "--show-current"]) or "(detached HEAD)"
+        )
         remote = git_ai.run_git(["remote", "get-url", "origin"])
-        st.code(f"path: {args.repo_path}\nbranch: {branch}\norigin: {remote}", language="text")
+        st.code(
+            f"path: {args.repo_path}\nbranch: {branch}\norigin: {remote}",
+            language="text",
+        )
     except Exception as exc:
         st.error(str(exc))
 
@@ -175,22 +205,33 @@ for index, command in enumerate(["commit", "pr", "checklist"]):
         if st.button(COMMAND_HINTS[command], disabled=not api_key_exists):
             with st.spinner(f"{COMMAND_HINTS[command]} 실행 중"):
                 try:
-                    st.session_state["last_output"] = run_ui_agent(command, args)
+                    st.session_state["last_output"] = run_ui_agent(
+                        command, args
+                    )
                 except Exception as exc:
-                    st.session_state["last_output"] = f"[ERROR] {git_ai.friendly_error(exc)}"
+                    st.session_state["last_output"] = (
+                        f"[ERROR] {git_ai.friendly_error(exc)}"
+                    )
 
 st.subheader("Ask Mode")
 ask_text = st.text_input(
     "자연어 요청",
     placeholder="예: 지금 변경사항 보고 PR 초안 만들어줘 / 과제 요구사항 10개 점검해줘",
 )
-if st.button("자연어로 실행", disabled=not api_key_exists or not ask_text.strip()):
+if st.button(
+    "자연어로 실행", disabled=not api_key_exists or not ask_text.strip()
+):
     command = classify_request(ask_text)
     with st.spinner(f"의도 분류: {COMMAND_HINTS[command]}"):
         try:
             st.session_state["last_output"] = run_ui_agent(command, args)
         except Exception as exc:
-            st.session_state["last_output"] = f"[ERROR] {git_ai.friendly_error(exc)}"
+            st.session_state["last_output"] = (
+                f"[ERROR] {git_ai.friendly_error(exc)}"
+            )
 
 st.subheader("출력")
-st.code(st.session_state.get("last_output", "아직 실행 결과가 없습니다."), language="markdown")
+st.code(
+    st.session_state.get("last_output", "아직 실행 결과가 없습니다."),
+    language="markdown",
+)
