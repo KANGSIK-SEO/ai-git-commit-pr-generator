@@ -1,7 +1,8 @@
 """AI/SW 기초 9개 미션 목록.
 
 각 미션을 Python 코드에서 다루기 쉽도록 구조화한 데이터 파일입니다.
-Streamlit 대시보드, CLI 출력, README 생성, 체크리스트 생성 등에 재사용할 수 있습니다.
+Streamlit 대시보드, CLI 출력, README 생성, 체크리스트 생성 등에
+재사용할 수 있습니다.
 """
 
 from __future__ import annotations
@@ -11,6 +12,8 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True)
 class Problem:
+    """미션 한 개의 정보 (제목, 목표, 제출물, 요구사항, 제약)."""
+
     id: int
     field: str
     category: str
@@ -30,7 +33,10 @@ PROBLEMS: list[Problem] = [
         category="클라우드와 AI API",
         hours=40,
         title="AI 기반 Git 커밋 & PR 자동 생성기 개발",
-        goal="git status와 git diff 결과를 AI API 입력으로 사용해 커밋 메시지와 PR 초안을 자동 생성한다.",
+        goal=(
+            "git status와 git diff 결과를 AI API 입력으로 사용해 커밋 "
+            "메시지와 PR 초안을 자동 생성한다."
+        ),
         required_outputs=(
             "AI API 연동 CLI 프로그램",
             "GitHub 리포지토리",
@@ -61,7 +67,10 @@ PROBLEMS: list[Problem] = [
         category="클라우드와 AI API",
         hours=40,
         title="클라우드 환경에서 웹 서비스 인프라 구축",
-        goal="AWS에서 VPC, Public Subnet, EC2, Security Group, IAM을 구성해 외부 접속 가능한 웹 서비스를 구축한다.",
+        goal=(
+            "AWS에서 VPC, Public Subnet, EC2, Security Group, IAM을 구성해 "
+            "외부 접속 가능한 웹 서비스를 구축한다."
+        ),
         required_outputs=(
             "docs/architecture.png 또는 docs/architecture.pdf",
             "외부 접속 증빙 및 README.md 접속 정보",
@@ -94,7 +103,10 @@ PROBLEMS: list[Problem] = [
         category="데이터베이스와 백엔드",
         hours=40,
         title="SQL로 만드는 나만의 데이터베이스",
-        goal="도메인을 정하고 관계형 테이블, PK/FK, 샘플 데이터, 핵심 SQL 쿼리를 작성한다.",
+        goal=(
+            "도메인을 정하고 관계형 테이블, PK/FK, 샘플 데이터, 핵심 SQL "
+            "쿼리를 작성한다."
+        ),
         required_outputs=(
             "스키마 생성 SQL 1개",
             "샘플 데이터 INSERT SQL 1개",
@@ -128,7 +140,10 @@ PROBLEMS: list[Problem] = [
         category="웹 기초와 프론트엔드",
         hours=80,
         title="웹 기초 완성, 나만의 포트폴리오 구축",
-        goal="순수 HTML, CSS, JavaScript로 반응형 포트폴리오와 GitHub API 연동 Projects 섹션을 구현한다.",
+        goal=(
+            "순수 HTML, CSS, JavaScript로 반응형 포트폴리오와 GitHub API 연동 "
+            "Projects 섹션을 구현한다."
+        ),
         required_outputs=(
             "index.html",
             "css/style.css",
@@ -165,7 +180,10 @@ PROBLEMS: list[Problem] = [
         category="자료구조와 알고리즘",
         hours=80,
         title="Mini Git 구축",
-        goal="커밋 그래프, 브랜치, 검색, 정렬, 최단 경로 탐색을 직접 구현해 Git의 핵심 원리를 이해한다.",
+        goal=(
+            "커밋 그래프, 브랜치, 검색, 정렬, 최단 경로 탐색을 직접 구현해 "
+            "Git의 핵심 원리를 이해한다."
+        ),
         required_outputs=(
             "CLI 기반 Mini Git 프로그램",
             "main.py",
@@ -199,7 +217,10 @@ PROBLEMS: list[Problem] = [
         category="Python과 Git 심화",
         hours=60,
         title="파일 기반 가계부 콘솔 프로그램 만들기",
-        goal="JSONL 또는 CSV 파일 저장 기반으로 CRUD, 검색, 요약, 예산, import/export를 갖춘 콘솔 가계부를 만든다.",
+        goal=(
+            "JSONL 또는 CSV 파일 저장 기반으로 CRUD, 검색, 요약, 예산, "
+            "import/export를 갖춘 콘솔 가계부를 만든다."
+        ),
         required_outputs=(
             "Python 콘솔 애플리케이션",
             "transactions 저장 파일",
@@ -235,7 +256,10 @@ PROBLEMS: list[Problem] = [
         category="Linux와 OS",
         hours=40,
         title="리눅스 프로세스 및 시스템 리소스 트러블슈팅",
-        goal="OOM Crash, CPU Latency, Deadlock을 관제 데이터와 로그로 분석하고 GitHub Issue 형식 리포트를 작성한다.",
+        goal=(
+            "OOM Crash, CPU Latency, Deadlock을 관제 데이터와 로그로 분석하고 "
+            "GitHub Issue 형식 리포트를 작성한다."
+        ),
         required_outputs=(
             "OOM 분석 GitHub Issue 리포트",
             "CPU 과점유 분석 GitHub Issue 리포트",
@@ -266,7 +290,10 @@ PROBLEMS: list[Problem] = [
         category="Linux와 OS",
         hours=40,
         title="시스템 관제 자동화 스크립트 개발",
-        goal="Linux 서버 보안 설정, 권한 체계, 앱 실행 환경, monitor.sh 로그 자동화를 구성한다.",
+        goal=(
+            "Linux 서버 보안 설정, 권한 체계, 앱 실행 환경, monitor.sh 로그 "
+            "자동화를 구성한다."
+        ),
         required_outputs=(
             "요구사항 수행 내역서",
             "monitor.sh 자동화 스크립트",
@@ -297,7 +324,10 @@ PROBLEMS: list[Problem] = [
         category="자료구조와 알고리즘",
         hours=80,
         title="Mini Redis 구축",
-        goal="해시맵, 이중 연결 리스트, 힙을 직접 구현해 Redis 스타일 In-Memory Key-Value 저장소를 만든다.",
+        goal=(
+            "해시맵, 이중 연결 리스트, 힙을 직접 구현해 Redis 스타일 "
+            "In-Memory Key-Value 저장소를 만든다."
+        ),
         required_outputs=(
             "CLI 기반 Mini Redis 프로그램",
             "SET/GET/DEL/EXISTS/DBSIZE/KEYS 명령",

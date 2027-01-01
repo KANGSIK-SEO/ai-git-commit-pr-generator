@@ -1,3 +1,5 @@
+"""AI Git 커밋 & PR 생성기의 Streamlit 화면 (streamlit run app.py)."""
+
 import argparse
 import os
 import sys
@@ -11,7 +13,7 @@ PROJECT_DIR = Path(__file__).resolve().parent
 if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
-import main as git_ai
+import main as git_ai  # noqa: E402  # 위에서 경로를 추가한 뒤 불러온다
 
 COMMAND_HINTS = {
     "commit": "커밋 메시지 생성",
@@ -32,6 +34,7 @@ def make_args(
     max_files: int,
     max_diff_lines: int,
 ) -> argparse.Namespace:
+    """화면 입력값을 main.py가 쓰는 argparse 형식으로 묶는다."""
     return argparse.Namespace(
         repo_path=str(Path(repo_path).expanduser()) if repo_path else None,
         provider=provider,
@@ -47,6 +50,7 @@ def make_args(
 
 
 def classify_request(text: str) -> str:
+    """자연어 요청을 pr, checklist, commit 중 하나로 분류한다."""
     lowered = text.lower()
     if any(
         keyword in lowered
@@ -64,6 +68,7 @@ def classify_request(text: str) -> str:
 
 
 def configure_runtime(args: argparse.Namespace) -> None:
+    """화면 설정을 main.py의 공용 CONFIG에 반영한다."""
     git_ai.CONFIG.staged = args.staged
     git_ai.CONFIG.safe_mode = args.safe_mode
     git_ai.CONFIG.max_files = args.max_files
@@ -72,11 +77,15 @@ def configure_runtime(args: argparse.Namespace) -> None:
 
 
 def run_ui_agent(command: str, args: argparse.Namespace) -> str:
+    """변경사항이 있으면 AI를 실행하고 결과 문자열을 반환한다."""
     configure_runtime(args)
     git_ai.ensure_git_repository()
     status = git_ai.run_git(["status", "--short"])
     if not status:
-        return "[INFO] 변경 사항이 없습니다. 커밋/PR 초안을 생성하지 않고 종료합니다."
+        return (
+            "[INFO] 변경 사항이 없습니다. 커밋/PR "
+            "초안을 생성하지 않고 종료합니다."
+        )
     return git_ai.run_agent(command, args)
 
 
@@ -216,7 +225,9 @@ for index, command in enumerate(["commit", "pr", "checklist"]):
 st.subheader("Ask Mode")
 ask_text = st.text_input(
     "자연어 요청",
-    placeholder="예: 지금 변경사항 보고 PR 초안 만들어줘 / 과제 요구사항 10개 점검해줘",
+    placeholder=(
+        "예: 지금 변경사항 보고 PR 초안 만들어줘 / 과제 요구사항 10개 점검해줘"
+    ),
 )
 if st.button(
     "자연어로 실행", disabled=not api_key_exists or not ask_text.strip()

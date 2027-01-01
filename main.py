@@ -1,3 +1,8 @@
+"""Git 변경사항을 OpenAI/Gemini에 보내 커밋 메시지와 PR 초안을 만든다.
+
+명령: commit, pr, checklist(과제 요구사항 점검), monitor(변경 감시)
+"""
+
 import argparse
 import json
 import os
@@ -21,9 +26,18 @@ DEFAULT_OPENAI_MODEL = "gpt-4.1-mini"
 DEFAULT_GEMINI_MODEL = "gemini-3.5-flash"
 DEFAULT_MODEL = DEFAULT_OPENAI_MODEL
 
+# gh pr list 결과를 한 건씩 글로 바꾸는 템플릿
+PR_LIST_TEMPLATE = (
+    '{{range .}}{{printf "#%v [%s] %s (%s -> %s)\\n%s\\n" '
+    ".number .state .title .headRefName .baseRefName .url}}"
+    "{{else}}열린/닫힌 PR이 없습니다.{{end}}"
+)
+
 
 @dataclass
 class RuntimeConfig:
+    """실행 중 도구 함수들이 함께 보는 설정."""
+
     staged: bool = False
     safe_mode: bool = False
     max_files: int = 10
@@ -35,6 +49,10 @@ CONFIG = RuntimeConfig()
 
 
 def run_git(args: list[str]) -> str:
+    """명령을 CONFIG.repo_path에서 git으로 실행하고 출력을 반환한다.
+
+    실패하면 RuntimeError를 낸다.
+    """
     try:
         result = subprocess.run(
             ["git", *args],
@@ -45,16 +63,19 @@ def run_git(args: list[str]) -> str:
             cwd=CONFIG.repo_path,
         )
         return result.stdout.strip()
-    except FileNotFoundError:
+    except FileNotFoundError as exc:
         raise RuntimeError(
             "git 명령을 찾을 수 없습니다. Git 설치를 확인해 주세요."
-        )
+        ) from exc
     except subprocess.CalledProcessError as exc:
         detail = exc.stderr.strip() or exc.stdout.strip() or str(exc)
-        raise RuntimeError(f"git {' '.join(args)} 실행 실패: {detail}")
+        raise RuntimeError(
+            f"git {' '.join(args)} 실행 실패: {detail}"
+        ) from exc
 
 
 def ensure_git_repository() -> None:
+    """Git 저장소 안이 아니면 안내하고 종료한다."""
     try:
         subprocess.run(
             ["git", "rev-parse", "--is-inside-work-tree"],
@@ -66,12 +87,17 @@ def ensure_git_repository() -> None:
     except subprocess.CalledProcessError:
         target = CONFIG.repo_path or "현재 폴더"
         print(
-            f"[ERROR] Git 저장소 루트 또는 하위 폴더에서 실행해 주세요: {target}"
+            "[ERROR] Git 저장소 루트 또는 하위 "
+            f"폴더에서 실행해 주세요: {target}"
         )
         sys.exit(1)
 
 
 def changed_files_from_status(status: str) -> list[str]:
+    """짧은 형식의 git status에서 파일 경로만 뽑는다.
+
+    이름이 바뀐 파일은 새 이름을 쓴다.
+    """
     files: list[str] = []
     for line in status.splitlines():
         if not line.strip():
@@ -84,6 +110,7 @@ def changed_files_from_status(status: str) -> list[str]:
 
 
 def mask_sensitive_text(text: str) -> str:
+    """비밀번호, API 키, 이메일로 보이는 부분을 가린다."""
     patterns = [
         (r"AIza[0-9A-Za-z\-_]{20,}", "[MASKED_GOOGLE_API_KEY]"),
         (r"sk-[0-9A-Za-z\-_]{20,}", "[MASKED_API_KEY]"),
@@ -100,6 +127,7 @@ def mask_sensitive_text(text: str) -> str:
 
 
 def limit_lines(text: str, max_lines: int) -> str:
+    """앞에서 max_lines줄만 남기고 몇 줄을 뺐는지 덧붙인다."""
     lines = text.splitlines()
     if len(lines) <= max_lines:
         return text
@@ -108,6 +136,12 @@ def limit_lines(text: str, max_lines: int) -> str:
         "\n".join(lines[:max_lines])
         + f"\n\n[TRUNCATED] safe-mode로 {omitted}줄 제외"
     )
+
+
+def _read_diff(staged: bool) -> str:
+    """Git diff를 읽는다. staged가 아닌데 비어 있으면 staged diff를 읽는다."""
+    diff = "" if staged else run_git(["diff", "--no-ext-diff"])
+    return diff or run_git(["diff", "--no-ext-diff", "--cached"])
 
 
 @tool
@@ -132,16 +166,12 @@ def get_git_status() -> str:
 @tool
 def get_git_diff() -> str:
     """Return git diff text. Uses staged diff when --staged is enabled."""
-    diff_args = ["diff", "--no-ext-diff"]
-    if CONFIG.staged:
-        diff_args.append("--cached")
-
-    diff = run_git(diff_args)
-    if not diff and not CONFIG.staged:
-        diff = run_git(["diff", "--no-ext-diff", "--cached"])
-
+    diff = _read_diff(CONFIG.staged)
     if not diff:
-        return "git diff 결과가 비어 있습니다. 새 파일만 있다면 git add 후 --staged 옵션으로 실행해 주세요."
+        return (
+            "git diff 결과가 비어 있습니다. 새 파일만 있다면 git add 후 "
+            "--staged 옵션으로 실행해 주세요."
+        )
 
     if CONFIG.safe_mode:
         diff = mask_sensitive_text(diff)
@@ -151,6 +181,7 @@ def get_git_diff() -> str:
 
 
 def build_llm(args: argparse.Namespace) -> ChatGoogleGenerativeAI:
+    """Gemini 모델 객체를 만든다. API 키가 없으면 종료한다."""
     api_key = (
         os.getenv("GEMINI_API_KEY")
         or os.getenv("GOOGLE_API_KEY")
@@ -172,6 +203,7 @@ def build_llm(args: argparse.Namespace) -> ChatGoogleGenerativeAI:
 
 
 def build_provider(args: argparse.Namespace) -> str:
+    """사용할 AI를 정한다. auto면 OpenAI 키가 있을 때 openai."""
     if args.provider != "auto":
         return args.provider
     if os.getenv("OPENAI_API_KEY"):
@@ -180,6 +212,7 @@ def build_provider(args: argparse.Namespace) -> str:
 
 
 def resolve_model(args: argparse.Namespace) -> str:
+    """모델 이름을 정한다. 옵션, 환경변수, 기본값 순서로 본다."""
     if args.model:
         return args.model
     if build_provider(args) == "openai":
@@ -188,17 +221,20 @@ def resolve_model(args: argparse.Namespace) -> str:
 
 
 def build_openai_prompt(command: str) -> str:
+    """지시문에 git status와 diff를 붙여 프롬프트를 만든다."""
     status = get_git_status.invoke({})
     diff = get_git_diff.invoke({})
     return (
         f"{build_system_prompt(command)}\n\n"
-        "아래는 실제 Git 명령 결과다. 이 정보만 근거로 최종 결과를 생성하라.\n\n"
+        "아래는 실제 Git 명령 결과다. 이 정보만 근거로 최종 결과를 "
+        "생성하라.\n\n"
         f"--- git status ---\n{status}\n\n"
         f"--- git diff ---\n{diff}\n"
     )
 
 
 def extract_openai_text(data: dict[str, Any]) -> str:
+    """OpenAI 응답 JSON에서 텍스트만 모아 반환한다."""
     if isinstance(data.get("output_text"), str):
         return data["output_text"].strip()
 
@@ -212,6 +248,7 @@ def extract_openai_text(data: dict[str, Any]) -> str:
 
 
 def call_openai(command: str, args: argparse.Namespace) -> str:
+    """OpenAI Responses API를 한 번 호출하고 검증한 결과를 반환한다."""
     api_key = os.getenv("OPENAI_API_KEY") or os.getenv("AI_API_KEY")
     if not api_key:
         print("[ERROR] OPENAI_API_KEY 환경변수가 설정되지 않았습니다.")
@@ -257,6 +294,7 @@ def call_openai(command: str, args: argparse.Namespace) -> str:
 
 
 def friendly_error(exc: Exception) -> str:
+    """예외를 사용자가 이해하기 쉬운 안내 문구로 바꾼다."""
     message = str(exc)
     if (
         "OpenAI API 요청 실패" in message
@@ -280,7 +318,9 @@ def friendly_error(exc: Exception) -> str:
         return (
             "Gemini API 무료 사용량 또는 요청 제한을 초과했습니다."
             + wait_text
-            + " 계속 막히면 사이드바/CLI의 --model 옵션에서 다른 사용 가능한 Gemini 모델로 바꾸거나, Google AI Studio에서 quota/billing 상태를 확인하세요."
+            + " 계속 막히면 사이드바/CLI의 --model 옵션에서 다른 사용 가능한 "
+            "Gemini 모델로 바꾸거나, Google AI Studio에서 "
+            "quota/billing 상태를 확인하세요."
         )
     if (
         "API key" in message
@@ -288,11 +328,15 @@ def friendly_error(exc: Exception) -> str:
         or "401" in message
         or "403" in message
     ):
-        return "Gemini API Key 인증에 실패했습니다. .env의 GEMINI_API_KEY 값을 확인하세요."
+        return (
+            "Gemini API Key 인증에 실패했습니다. .env의 "
+            "GEMINI_API_KEY 값을 확인하세요."
+        )
     return message
 
 
 def build_system_prompt(command: str) -> str:
+    """명령(commit, checklist, pr)에 맞는 지시문을 반환한다."""
     if command == "commit":
         return """
 너는 Git 커밋 메시지 자동 생성 LangChain agent다.
@@ -312,7 +356,7 @@ def build_system_prompt(command: str) -> str:
 - 본문 불릿 1
 - 본문 불릿 2
 ----------------------
-""".strip()
+""".strip()  # noqa: E501
 
     if command == "checklist":
         return """
@@ -334,7 +378,7 @@ def build_system_prompt(command: str) -> str:
 ...
 10. [상태] 요구사항 이름: 구현 근거
 -----------------------------
-""".strip()
+""".strip()  # noqa: E501
 
     return """
 너는 Pull Request 초안 자동 생성 LangChain agent다.
@@ -360,10 +404,11 @@ PR 제목
 ## How to Test
 - 테스트 방법
 ----------------
-""".strip()
+""".strip()  # noqa: E501
 
 
 def extract_text(result: dict[str, Any]) -> str:
+    """LangChain agent 결과에서 마지막 메시지의 텍스트를 꺼낸다."""
     messages = result.get("messages", [])
     if not messages:
         return str(result)
@@ -381,6 +426,10 @@ def extract_text(result: dict[str, Any]) -> str:
 
 
 def validate_output(command: str, text: str) -> str:
+    """결과 형식을 확인한다.
+
+    72자를 넘는 커밋 제목은 줄이고, PR 필수 섹션이 빠지면 경고를 붙인다.
+    """
     if command == "commit":
         lines = [line.strip() for line in text.splitlines() if line.strip()]
         title_index = next(
@@ -408,6 +457,7 @@ def validate_output(command: str, text: str) -> str:
 
 
 def run_agent(command: str, args: argparse.Namespace) -> str:
+    """선택한 AI로 결과를 생성한다. Gemini는 LangChain agent를 쓴다."""
     if build_provider(args) == "openai":
         return call_openai(command, args)
 
@@ -424,7 +474,8 @@ def run_agent(command: str, args: argparse.Namespace) -> str:
                     "role": "user",
                     "content": (
                         f"{command} 결과를 생성해 주세요. "
-                        "도구로 git status와 git diff를 확인한 뒤 최종 결과만 출력하세요."
+                        "도구로 git status와 git diff를 확인한 "
+                        "뒤 최종 결과만 출력하세요."
                     ),
                 }
             ]
@@ -436,6 +487,7 @@ def run_agent(command: str, args: argparse.Namespace) -> str:
 def get_monitor_snapshot(
     args: argparse.Namespace,
 ) -> tuple[str, str, list[str]]:
+    """현재 status, diff, 변경 파일 목록을 한 번에 읽는다."""
     CONFIG.staged = args.staged
     CONFIG.safe_mode = args.safe_mode
     CONFIG.max_files = args.max_files
@@ -444,12 +496,7 @@ def get_monitor_snapshot(
 
     status = run_git(["status", "--short"])
     files = changed_files_from_status(status)
-    diff_args = ["diff", "--no-ext-diff"]
-    if args.staged:
-        diff_args.append("--cached")
-    diff = run_git(diff_args)
-    if not diff and not args.staged:
-        diff = run_git(["diff", "--no-ext-diff", "--cached"])
+    diff = _read_diff(args.staged)
 
     if args.safe_mode:
         status = mask_sensitive_text(status)
@@ -460,6 +507,7 @@ def get_monitor_snapshot(
 
 
 def run_gh(args: list[str]) -> str:
+    """GitHub CLI(gh)를 실행한다. 실패하면 경고 문구를 반환한다."""
     env = os.environ.copy()
     github_token = os.getenv("GH_TOKEN") or os.getenv("GITHUB_TOKEN")
     if github_token:
@@ -484,6 +532,7 @@ def run_gh(args: list[str]) -> str:
 
 
 def get_github_prs(limit: int = 10) -> str:
+    """원격 origin 저장소의 PR 목록을 문자열로 반환한다."""
     remote_url = run_git(["remote", "get-url", "origin"])
     repo_match = re.search(r"github\.com[:/](.+?)(?:\.git)?$", remote_url)
     if not repo_match:
@@ -503,13 +552,14 @@ def get_github_prs(limit: int = 10) -> str:
             "--json",
             "number,title,state,headRefName,baseRefName,url",
             "--template",
-            '{{range .}}{{printf "#%v [%s] %s (%s -> %s)\\n%s\\n" .number .state .title .headRefName .baseRefName .url}}{{else}}열린/닫힌 PR이 없습니다.{{end}}',
+            PR_LIST_TEMPLATE,
         ]
     )
     return output or "열린/닫힌 PR이 없습니다."
 
 
 def print_monitor_snapshot(status: str, diff: str, files: list[str]) -> None:
+    """변경 파일, status, diff 앞부분(80줄)을 출력한다."""
     print("\n--- Git Monitor ---")
     if not status:
         print("[INFO] 변경 사항이 없습니다.")
@@ -530,6 +580,7 @@ def print_monitor_snapshot(status: str, diff: str, files: list[str]) -> None:
 
 
 def run_monitor(args: argparse.Namespace) -> None:
+    """일정 간격으로 저장소를 확인하고 바뀌었을 때만 출력한다."""
     ensure_git_repository()
     print(f"[INFO] Git monitor 시작: {args.interval}초마다 status/diff 확인")
     print("[INFO] 종료하려면 Ctrl+C를 누르세요.")
@@ -563,8 +614,12 @@ def run_monitor(args: argparse.Namespace) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """명령줄 옵션을 정의한 파서를 만든다."""
     parser = argparse.ArgumentParser(
-        description="OpenAI/Gemini API로 Git 변경사항 기반 커밋 메시지/PR 초안을 생성합니다."
+        description=(
+            "OpenAI/Gemini API로 Git 변경사항 기반 커밋 "
+            "메시지/PR 초안을 생성합니다."
+        )
     )
     parser.add_argument(
         "command", choices=["commit", "pr", "checklist", "monitor"]
@@ -625,6 +680,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main() -> None:
+    """옵션을 읽어 monitor를 시작하거나 AI 초안을 만들어 출력한다."""
     load_dotenv(Path(__file__).with_name(".env"), override=True)
     parser = build_parser()
     args = parser.parse_args()
@@ -646,7 +702,8 @@ def main() -> None:
     status = run_git(["status", "--short"])
     if not status:
         print(
-            "[INFO] 변경 사항이 없습니다. 커밋/PR 초안을 생성하지 않고 종료합니다."
+            "[INFO] 변경 사항이 없습니다. 커밋/PR "
+            "초안을 생성하지 않고 종료합니다."
         )
         return
 
@@ -657,18 +714,21 @@ def main() -> None:
     provider = build_provider(args)
     if provider == "openai":
         print(
-            "[INFO] OpenAI Responses API 요청 중... 명령 1회당 API 호출 1회 발생합니다."
+            "[INFO] OpenAI Responses API 요청 중... 명령 "
+            "1회당 API 호출 1회 발생합니다."
         )
     else:
         print(
-            "[INFO] LangChain agent 실행 중... Gemini API 호출은 보통 1~2회 발생합니다."
+            "[INFO] LangChain agent 실행 중... Gemini API "
+            "호출은 보통 1~2회 발생합니다."
         )
 
     try:
         output = run_agent(args.command, args)
     except Exception as exc:
         print(
-            f"[ERROR] AI API 또는 LangChain agent 실행 실패: {friendly_error(exc)}"
+            "[ERROR] AI API 또는 LangChain agent 실행 실패: "
+            f"{friendly_error(exc)}"
         )
         sys.exit(1)
 
